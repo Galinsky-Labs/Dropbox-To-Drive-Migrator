@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dbx2gdrive"
 version = "1.0.0"
-description = "Bulk-migrate an entire Dropbox account to Google Drive, resumably."
+description = "Packhorse: copies an entire Dropbox account into Google Drive, checking every file."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

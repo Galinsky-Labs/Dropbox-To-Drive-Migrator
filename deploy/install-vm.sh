@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs dbx2gdrive as an always-on background service on a Debian/Ubuntu server
+# Installs Packhorse (the dbx2gdrive command) as an always-on background service on a Debian/Ubuntu server
 # (e.g. a Google Cloud VM). Files stream Dropbox -> Google Drive through the server's
 # memory; nothing is stored on its disk except the small progress database.
 #
@@ -38,7 +38,7 @@ if ! swapon --show | grep -q . && [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-echo "==> Installing dbx2gdrive"
+echo "==> Installing Packhorse (dbx2gdrive)"
 if [ -d "$APP/src/.git" ]; then
   git -C "$APP/src" pull -q --ff-only
 else
@@ -78,7 +78,7 @@ fi
 echo "==> Creating the background service"
 cat > /etc/systemd/system/dbx2gdrive.service <<UNIT
 [Unit]
-Description=Dropbox to Google Drive migration
+Description=Packhorse: copy Dropbox to Google Drive
 Wants=network-online.target
 After=network-online.target
 
@@ -106,14 +106,14 @@ systemctl restart dbx2gdrive
 
 cat <<DONE
 
-==> The migration is running in the background. You can close this window.
+==> Packhorse is copying in the background. You can close this window.
 
-  Progress:        open "_Migration status.txt" in the destination folder in Google Drive
+  Status report:   open "_Migration status.txt" in the destination folder in Google Drive
                    (or here: sudo dbx2gdrive status)
   Problem files:   sudo dbx2gdrive status --problems
   Live log:        sudo journalctl -u dbx2gdrive -f
   Stop / start:    sudo systemctl stop dbx2gdrive / sudo systemctl start dbx2gdrive
-  Google sign-in expired (7-day limit in Testing mode):
+  Google sign-in ran out (it lasts 7 days in Testing mode):
                    sudo dbx2gdrive auth google --client-secret - --manual
                    sudo systemctl restart dbx2gdrive
 DONE
