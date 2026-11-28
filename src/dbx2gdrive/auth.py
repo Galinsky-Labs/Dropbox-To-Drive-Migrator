@@ -38,7 +38,7 @@ def dropbox_login(config_dir: Path, app_key: str, app_secret: str = None) -> Non
         config_dir / "dropbox_token.json",
         {"app_key": app_key, "app_secret": app_secret, "refresh_token": result.refresh_token},
     )
-    print(f"Dropbox authorized for account {result.account_id}.")
+    print(f"Dropbox connected (read-only) for account {result.account_id}.")
 
 
 def _dropbox_token(config_dir: Path) -> dict:
@@ -49,7 +49,7 @@ def _dropbox_token(config_dir: Path) -> dict:
                 "refresh_token": os.environ["DROPBOX_REFRESH_TOKEN"]}
     path = config_dir / "dropbox_token.json"
     if not path.exists():
-        raise SystemExit("Dropbox is not authorized yet. Run: dbx2gdrive auth dropbox --app-key <KEY>")
+        raise SystemExit("Dropbox isn't connected yet. Sign in with: dbx2gdrive auth dropbox --app-key <KEY>")
     return json.loads(path.read_text())
 
 
@@ -62,7 +62,7 @@ def _google_token(config_dir: Path):
             raise SystemExit("GOOGLE_TOKEN_JSON is not valid JSON (paste it exactly as `auth export` prints it).")
     path = config_dir / "google_token.json"
     if not path.exists():
-        raise SystemExit("Google Drive is not authorized yet. Run: dbx2gdrive auth google --client-secret <FILE>")
+        raise SystemExit("Google Drive isn't connected yet. Sign in with: dbx2gdrive auth google --client-secret <FILE>")
     return json.loads(path.read_text()), path
 
 
@@ -92,7 +92,7 @@ def import_env(config_dir: Path, text: str) -> None:
     try:
         google = json.loads(env["GOOGLE_TOKEN_JSON"])
     except ValueError:
-        raise SystemExit("GOOGLE_TOKEN_JSON is not valid JSON - paste the `auth export` output exactly.")
+        raise SystemExit("GOOGLE_TOKEN_JSON isn't valid JSON. Paste the `auth export` output exactly as printed.")
     _write_secret(config_dir / "dropbox_token.json",
                   {"app_key": env["DROPBOX_APP_KEY"], "app_secret": env.get("DROPBOX_APP_SECRET"),
                    "refresh_token": env["DROPBOX_REFRESH_TOKEN"]})
@@ -159,7 +159,7 @@ def google_login(config_dir: Path, client_secret: str, open_browser: bool = True
     if not creds.refresh_token:
         raise SystemExit("Google did not return a refresh token; please run this again.")
     _write_secret(config_dir / "google_token.json", json.loads(creds.to_json()))
-    print("Google Drive authorized.")
+    print("Google Drive connected.")
 
 
 def google_credentials(config_dir: Path):
@@ -174,8 +174,9 @@ def google_credentials(config_dir: Path):
         try:
             creds.refresh(Request())
         except RefreshError:
-            raise SystemExit("Google sign-in has expired or was revoked (apps in 'Testing' status expire "
-                             "after 7 days). Run: dbx2gdrive auth google --client-secret <FILE>")
+            from .drive_dest import REAUTH_MESSAGE
+
+            raise SystemExit(REAUTH_MESSAGE)
         if path:
             _write_secret(path, json.loads(creds.to_json()))
     return creds

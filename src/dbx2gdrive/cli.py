@@ -1,4 +1,4 @@
-"""Command-line entry point: dbx2gdrive."""
+"""Command-line entry point for Packhorse (command: dbx2gdrive)."""
 
 import argparse
 import logging
@@ -76,7 +76,22 @@ def _idle(message: str, seconds: float = None, phase: str = "paused") -> None:
         time.sleep(min(3600, deadline - time.monotonic()) if deadline else 3600)
 
 
+def _reason(exc) -> str:
+    return str(exc).strip().rstrip(".")
+
+
+def _paused(exc) -> str:
+    """Service-mode pause message: what happened, whether anything was lost, the next step."""
+    reason = _reason(exc)
+    if ", then run migrate again" in reason:  # e.g. the Google sign-in ran out; on a server, restart instead
+        reason = reason.split(", then run migrate again")[0]
+        return f"Paused: {reason}, then restart the service and it carries on from here."
+    lost = "" if "lost" in reason.lower() else " Nothing has been lost."
+    return f"Paused: {reason}.{lost} Once that's fixed, restart the service and it carries on from here."
+
+
 def cmd_migrate(args) -> int:
+    log.info("Packhorse (dbx2gdrive %s): copying from Dropbox to Google Drive", __version__)
     if not args.service:
         return _migrate_once(args)
     from .retry import FatalError
@@ -87,29 +102,32 @@ def cmd_migrate(args) -> int:
             rc = _migrate_once(args, service=True)
         except FatalError as exc:
             if exc.retry_in:
-                log.warning("%s Waiting, then resuming automatically.", exc)
-                _idle("Paused: Google's daily upload limit (~750 GB/day) was reached. It resumes by itself "
-                      "within a few hours - nothing to do.", exc.retry_in, phase="waiting")
+                log.warning("%s Waiting, then carrying on by itself.", exc)
+                _idle("Paused: Google's daily upload limit (about 750 GB) was reached. Nothing has been lost. "
+                      "Copying carries on by itself within a few hours; there's nothing to do.",
+                      exc.retry_in, phase="waiting")
                 continue
-            _idle(f"PAUSED: {exc} Fix this, then restart the service to continue.")
+            _idle(_paused(exc))
         except SystemExit as exc:  # e.g. missing/expired sign-in
-            _idle(f"PAUSED: {exc} Then restart the service.")
+            _idle(_paused(exc))
         except Exception as exc:
             if type(exc).__name__ == "AuthError":  # dropbox.exceptions.AuthError
-                _idle(f"PAUSED: Dropbox rejected the sign-in ({exc}). Re-run `dbx2gdrive auth dropbox`, "
-                      "re-import the sign-ins, then restart the service.")
-            log.exception("Unexpected error; retrying in 5 minutes")
+                _idle(f"Paused: Dropbox rejected the sign-in ({exc}). Nothing has been lost. Sign in again with "
+                      "`dbx2gdrive auth dropbox`, import the sign-ins again, then restart the service.")
+            log.exception("Something unexpected went wrong (details below). Nothing has been lost. "
+                          "Trying again in 5 minutes.")
             time.sleep(300)
             continue
         if rc == 0:
-            _idle("Migration complete. Nothing left to do - you can stop/delete this service now.", phase="done")
+            _idle("All done. Every file is copied and checked. You can stop and delete this server now.",
+                  phase="done")
         # Keep retrying failed files as long as rounds still make progress; give up only after
         # several rounds in a row that copied nothing.
         failed_rounds = 0 if _LAST_RUN_COPIED else failed_rounds + 1
         if failed_rounds > 3:
-            _idle("Migration finished, but some files could not be copied (see `dbx2gdrive status "
-                  "--problems`). You can stop this service.", phase="done")
-        log.info("Some files failed; retrying them in 10 minutes.")
+            _idle("Finished, apart from some files that could not be copied. See which: "
+                  "`dbx2gdrive status --problems`. You can stop this service now.", phase="done")
+        log.info("Some files weren't copied yet. Trying them again in 10 minutes.")
         time.sleep(600)
         args.skip_scan = True
 
@@ -142,11 +160,12 @@ def _migrate_once(args, service: bool = False) -> int:
     stored_root = state.get_meta("dest_root_id")
     stored_source = state.get_meta("source_root")
     if stored_source is not None and stored_source != args.source:
-        raise SystemExit(f"This state database belongs to a migration of Dropbox '{stored_source or '/'}'. "
-                         "Use --state with a new database for a different source folder.")
+        raise SystemExit(f"This progress database belongs to a copy of the Dropbox folder '{stored_source or '/'}'. "
+                         "To copy a different folder, use --state with a new database.")
     if args.dest_folder_id:
         if stored_root and stored_root != args.dest_folder_id:
-            raise SystemExit("This state database belongs to a different Drive destination. Use --state <new>.")
+            raise SystemExit("This progress database belongs to a different Google Drive destination. "
+                             "To copy somewhere else, use --state with a new database.")
         root_id = args.dest_folder_id
         log.info("Destination folder: %s", dst.check_folder(root_id))
     elif stored_root:
@@ -170,28 +189,29 @@ def _migrate_once(args, service: bool = False) -> int:
     try:
         migrator.run()
     except FatalError as exc:
-        log.error("Migration stopped: %s", exc)
+        log.error("Paused: %s", exc)
         _print_summary(state)
         if service:
             raise  # the service loop records the wait/pause in the status file
-        status.set_phase("paused", f"Stopped: {exc}")
+        status.set_phase("paused", f"{_reason(exc)}. Nothing has been lost. "
+                                   "Run the same command again to pick up where it stopped.")
         return 2
     except KeyboardInterrupt:
-        log.warning("Stopped by user. Run the same command again to resume.")
+        log.warning("Stopped. Run the same command again to pick up where you left off.")
         _print_summary(state)
-        status.set_phase("paused", "Stopped by user. Run the migration again to resume.")
+        status.set_phase("paused", "Stopped. Run the same command again to pick up where you left off.")
         return 130
     finally:
         status.stop()
     global _LAST_RUN_COPIED
     _LAST_RUN_COPIED = migrator.files_done
-    log.info("Run finished: %d files copied (%s), %d failed.",
-             migrator.files_done, human(migrator.bytes_done), migrator.files_failed)
+    log.info("This run: %s copied and checked (%s), %s not copied yet.",
+             _files(migrator.files_done), human(migrator.bytes_done), _files(migrator.files_failed))
     rc = _print_summary(state)
     if rc == 0 or not service:
         status.set_phase("done")
     else:
-        status.set_phase("copying", "Retrying the failed files shortly.")
+        status.set_phase("copying", "Trying the files that weren't copied again shortly.")
     return rc
 
 
@@ -199,11 +219,16 @@ def cmd_export(args) -> int:
     from . import auth
 
     env = auth.export_env(args.config_dir)
-    print("# Secrets: paste these into your server's environment settings. Do not share or commit them.",
+    print("# These are your sign-ins. Paste them into your server's environment settings. "
+          "Keep them private: don't share or commit them.",
           file=sys.stderr)
     for k, v in env.items():
         print(f"{k}={v}")
     return 0
+
+
+def _files(n: int, noun: str = "file") -> str:
+    return f"{n:,} {noun}{'' if n == 1 else 's'}"
 
 
 def _print_summary(state, dry_run: bool = False) -> int:
@@ -217,23 +242,31 @@ def _print_summary(state, dry_run: bool = False) -> int:
     folders_total = sum(v[0] for (k, _), v in s.items() if k == "folder")
     print()
     if dry_run:
-        print(f"Dry run: {files_total} files ({human(bytes_total)}) in {folders_total} folders would be copied.")
+        print(f"Dry run: {_files(files_total)} ({human(bytes_total)}) in {_files(folders_total, 'folder')} "
+              "would be copied.")
         nd = state.undownloadable_count()
         if nd:
-            print(f"{nd} files cannot be downloaded from Dropbox and will be skipped.")
+            print(f"{_files(nd)} can't be downloaded from Dropbox, so they will be skipped.")
         return 0
-    print(f"Folders: {get('folder', 'done')[0]}/{folders_total} created")
-    print(f"Files:   {get('file', 'done')[0]}/{files_total} copied "
+    print(f"Folders: {get('folder', 'done')[0]:,} of {folders_total:,} created")
+    print(f"Files:   {get('file', 'done')[0]:,} of {files_total:,} copied and checked "
           f"({human(get('file', 'done')[1])} of {human(bytes_total)})")
-    failed, skipped = get("file", "failed")[0] + get("folder", "failed")[0], get("file", "skipped")[0]
+    failed_files, failed_folders = get("file", "failed")[0], get("folder", "failed")[0]
+    failed, skipped = failed_files + failed_folders, get("file", "skipped")[0]
     pending = get("file", "pending")[0]
     if pending:
-        print(f"Pending: {pending} files not attempted yet")
+        print(f"Still to copy: {_files(pending)} not tried yet")
+    if failed:
+        what = _files(failed_files) if not failed_folders else (
+            f"{_files(failed_files)} and {_files(failed_folders, 'folder')}")
+        print(f"Not copied yet: {what} (they'll be tried again on the next run).")
+    if skipped:
+        print(f"Can't be copied: {_files(skipped)} Dropbox won't release.")
     if failed or skipped:
-        print(f"Problems: {failed} failed (will be retried on the next run), "
-              f"{skipped} skipped (cannot be copied; see `dbx2gdrive status --problems`)")
+        print("See which: dbx2gdrive status --problems")
     if not (failed or pending):
-        print("Migration complete." if not skipped else "Migration complete apart from skipped files.")
+        print("All done. Every file is copied and checked." if not skipped
+              else "All done, apart from the files that can't be copied.")
         return 0
     return 1
 
@@ -245,7 +278,7 @@ def cmd_status(args) -> int:
 
     path = _state_path(args)
     if not is_postgres(path) and not Path(path).exists():
-        raise SystemExit(f"No migration state at {path}")
+        raise SystemExit(f"There's no progress database at {path} yet. Run `dbx2gdrive migrate` first.")
     state = State(path)
     rc = _print_summary(state)
     if args.problems:
@@ -256,19 +289,25 @@ def cmd_status(args) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="dbx2gdrive", description="Bulk-migrate a Dropbox account to Google Drive.")
-    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p = argparse.ArgumentParser(
+        prog="dbx2gdrive",
+        description="Packhorse: copies an entire Dropbox account into Google Drive, checking every file. "
+                    "Every file carried across. Every file checked.",
+        epilog="Packhorse is an independent tool from Galinsky Labs. It is not affiliated with, sponsored or "
+               "endorsed by Dropbox, Inc. or Google LLC. Dropbox is a trademark of Dropbox, Inc. Google Drive "
+               "is a trademark of Google LLC; use of this trademark is subject to Google Permissions.")
+    p.add_argument("--version", action="version", version=f"Packhorse (%(prog)s {__version__})")
     p.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG,
-                   help=f"where tokens and state live (default {DEFAULT_CONFIG})")
+                   help=f"where your sign-ins and progress are kept (default {DEFAULT_CONFIG})")
     p.add_argument("-v", "--verbose", action="store_true", help="log every file")
     sub = p.add_subparsers(dest="command", required=True)
 
-    a = sub.add_parser("auth", help="authorize access to Dropbox or Google Drive")
+    a = sub.add_parser("auth", help="sign in to Dropbox (read-only) or Google Drive")
     a.add_argument("service", choices=["dropbox", "google", "export", "import"],
-                   help="'export' prints the sign-ins for a server; 'import' (on the server) reads them")
+                   help="'export' prints your sign-ins for a server; 'import' (on the server) reads them")
     a.add_argument("--app-key", help="Dropbox app key (or env DROPBOX_APP_KEY)")
     a.add_argument("--app-secret", help="Dropbox app secret (optional; PKCE is used without it)")
-    a.add_argument("--client-secret", help="Google OAuth desktop client JSON file ('-' to paste its contents)")
+    a.add_argument("--client-secret", help="Google OAuth client file, type Desktop app ('-' to paste its contents)")
     a.add_argument("--manual", action="store_true",
                    help="servers without a browser: sign in on any device and paste back the final address")
     a.add_argument("--no-browser", action="store_true", help="print the Google URL instead of opening a browser")
@@ -284,21 +323,21 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--shared-drive-id", help="copy into this shared drive instead of My Drive")
     m.add_argument("--workers", type=int, default=None,
                    help="parallel transfers (default 4; 2 on machines with under 1.5 GB of memory)")
-    m.add_argument("--state", help="state database: a file path or a postgres:// URL "
+    m.add_argument("--state", help="progress database: a file path or a postgres:// URL "
                    "(default: $DBX2GDRIVE_STATE, $DATABASE_URL, or <config-dir>/state.sqlite3)")
     m.add_argument("--service", action="store_true",
-                   help="for servers: never exit; wait out daily limits, retry failures, then idle")
-    m.add_argument("--dry-run", action="store_true", help="only list what would be copied")
-    m.add_argument("--skip-scan", action="store_true", help="don't re-list Dropbox; just finish what's pending")
-    m.add_argument("--retry-skipped", action="store_true", help="also retry files previously skipped as uncopyable")
+                   help="service mode, for servers: never exit; wait out daily limits, retry failures, then idle")
+    m.add_argument("--dry-run", action="store_true", help="dry run: only list what would be copied")
+    m.add_argument("--skip-scan", action="store_true", help="don't list Dropbox again; finish what's still to copy")
+    m.add_argument("--retry-skipped", action="store_true", help="also try again the files skipped earlier because they couldn't be copied")
     m.add_argument("--home-only", action="store_true",
                    help="business accounts: copy only your member folder, not the team space")
     m.add_argument("--log-file", help="also write the log to this file")
     m.set_defaults(func=cmd_migrate)
 
-    s = sub.add_parser("status", help="show progress of the migration")
-    s.add_argument("--state", help="state database path or postgres:// URL")
-    s.add_argument("--problems", action="store_true", help="list failed/skipped files and why")
+    s = sub.add_parser("status", help="show progress so far")
+    s.add_argument("--state", help="progress database: a file path or a postgres:// URL")
+    s.add_argument("--problems", action="store_true", help="problem list: files not copied yet or skipped, and why")
     s.add_argument("--limit", type=int, default=200)
     s.set_defaults(func=cmd_status)
     return p

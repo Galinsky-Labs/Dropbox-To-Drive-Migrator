@@ -63,7 +63,7 @@ class Migrator:
                 log.info("  ... %d items listed", count)
         self.state.upsert_entries(batch)
         count += len(batch)
-        log.info("Scan complete: %d items", count)
+        log.info("Listing complete: %d items", count)
         return count
 
     def _parent_id(self, parent_lower: str) -> Optional[str]:
@@ -135,7 +135,8 @@ class Migrator:
                     f.cancel()
         except KeyboardInterrupt:
             self._stop.set()
-            log.warning("Interrupted - waiting for in-flight transfers to stop. Re-run to resume.")
+            log.warning("Stopping: waiting for the transfers in progress to stop. Run the same command again "
+                        "to pick up where you left off.")
             raise
         finally:
             self._stop.set()
@@ -192,7 +193,8 @@ class Migrator:
         except Exception as exc:
             permanent = isinstance(exc, PermanentError)
             log.error("%s %s: %s", "Skipped" if permanent else "Failed", entry.path_display, exc)
-            self.state.mark_error(key, f"{type(exc).__name__}: {exc}", permanent=permanent)
+            # Skip reasons are written as plain sentences; keep the error type for everything else.
+            self.state.mark_error(key, str(exc) if permanent else f"{type(exc).__name__}: {exc}", permanent=permanent)
             self._count(failed=True)
 
     def _count(self, nbytes: int = 0, failed: bool = False) -> None:
@@ -209,7 +211,7 @@ class Migrator:
             elapsed = time.monotonic() - start
             rate = self.bytes_done / elapsed if elapsed else 0
             remaining = (total_bytes - self.bytes_done) / rate if rate else 0
-            log.info("Progress: %d/%d files, %s/%s, %s/s, %d failed, ETA %s",
+            log.info("Progress: %d of %d files copied and checked, %s of %s, %s/s, %d not copied yet, about %s left",
                      self.files_done, total_files, human(self.bytes_done), human(total_bytes),
                      human(rate), self.files_failed, _duration(remaining))
 

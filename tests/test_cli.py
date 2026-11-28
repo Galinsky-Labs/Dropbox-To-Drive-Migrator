@@ -31,16 +31,16 @@ def test_migrate_then_status(wired, tmp_path, capsys):
     assert sum(1 for it in wired.items.values() if it["name"] == "Dropbox") == 1
     assert len([i for i in wired.items.values() if not i.get("status")]) == 4
     assert cli.main(base + ["status", "--problems"]) == 0
-    assert "Migration complete." in capsys.readouterr().out
+    assert "All done. Every file is copied and checked." in capsys.readouterr().out
     # Switching destination with the same state file is refused.
-    with pytest.raises(SystemExit, match="different Drive destination"):
+    with pytest.raises(SystemExit, match="different Google Drive destination"):
         cli.main(base + ["migrate", "--dest-folder-id", "OTHER"])
 
 
 def test_dry_run_writes_nothing(wired, tmp_path, capsys):
     assert cli.main(["--config-dir", str(tmp_path), "migrate", "--dry-run"]) == 0
     assert wired.items == {}
-    assert "2 files (3 B) in 1 folders would be copied" in capsys.readouterr().out
+    assert "2 files (3 B) in 1 folder would be copied" in capsys.readouterr().out
 
 
 def test_auth_export_import_roundtrip(tmp_path, monkeypatch, capsys):
@@ -105,7 +105,7 @@ def _service(monkeypatch, tmp_path, outcomes):
 def test_service_waits_out_daily_limit_then_finishes(monkeypatch, tmp_path):
     from dbx2gdrive.retry import FatalError
     calls, idles = _service(monkeypatch, tmp_path, [FatalError("limit", retry_in=3600), 0])
-    assert len(calls) == 2 and idles[0][1] == 3600 and "complete" in idles[-1][0]
+    assert len(calls) == 2 and idles[0][1] == 3600 and "All done" in idles[-1][0]
 
 
 def test_service_pauses_on_bad_dropbox_signin(monkeypatch, tmp_path):
@@ -157,3 +157,31 @@ def test_google_signin_rejects_web_client(tmp_path, monkeypatch):
     p.write_text(json.dumps({"web": {"client_id": "x"}}))
     with pytest.raises(SystemExit, match="Desktop app"):
         cli.main(["--config-dir", str(tmp_path), "auth", "google", "--client-secret", str(p), "--manual"])
+
+
+def test_summary_names_problems_plainly(capsys):
+    from dbx2gdrive.migrator import Migrator, Options
+    from dbx2gdrive.retry import PermanentError
+    from dbx2gdrive.state import State
+
+    entries = [folder("/A"), file("/A/x.txt", b"x"), file("/y.txt", b"yy"), file("/z.txt", b"z")]
+    src, dst, state = FakeSource(entries), FakeDrive(), State(":memory:")
+    src.fail[entries[2].id] = [PermanentError("restricted")]
+    src.fail[entries[3].id] = [IOError("boom")] * 10
+    Migrator(src, dst, state, "ROOT", Options(workers=1, attempts=1)).run()
+    assert cli._print_summary(state) == 1
+    out = capsys.readouterr().out
+    assert "Not copied yet: 1 file (they'll be tried again on the next run)." in out
+    assert "Can't be copied: 1 file Dropbox won't release." in out
+    assert "See which: dbx2gdrive status --problems" in out
+
+
+def test_pause_messages_say_nothing_is_lost():
+    from dbx2gdrive.drive_dest import FATAL_REASONS, REAUTH_MESSAGE
+    from dbx2gdrive.retry import FatalError
+
+    full = cli._paused(FatalError(FATAL_REASONS["storageQuotaExceeded"]))
+    assert full == ("Paused: Google Drive storage is full. Nothing has been lost. "
+                    "Once that's fixed, restart the service and it carries on from here.")
+    reauth = cli._paused(FatalError(REAUTH_MESSAGE))
+    assert "Nothing is lost" in reauth and reauth.endswith("then restart the service and it carries on from here.")

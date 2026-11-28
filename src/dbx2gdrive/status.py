@@ -1,7 +1,8 @@
-"""A plain-text status report kept inside the destination folder in Google Drive, so progress
+"""Packhorse's plain-text status report, kept inside the destination folder in Google Drive, so progress
 can be checked from Drive itself (no server login needed)."""
 
 import logging
+import textwrap
 import threading
 import time
 from datetime import datetime, timezone
@@ -13,6 +14,11 @@ log = logging.getLogger(__name__)
 
 STATUS_NAME = "_Migration status.txt"
 DAILY_LIMIT = 750 * 1024 ** 3
+WIDTH = 80  # stays readable in the Google Drive mobile previewer
+TITLE = "PACKHORSE STATUS REPORT: copying from Dropbox to Google Drive"
+# One status word per phase, in capitals; the only capitals in the report besides the title.
+STATUS_WORDS = {"starting": "COPYING", "scanning": "COPYING", "folders": "COPYING", "copying": "COPYING",
+                "waiting": "PAUSED", "paused": "PAUSED"}
 
 
 def _n(x: int) -> str:
@@ -86,33 +92,40 @@ class StatusFile:
 
         if self.phase == "done":
             if skipped_n or failed_n:
-                headline = (f"FINISHED - {_n(done_n)} of {_n(files_total)} files copied and verified. "
+                word = "FINISHED WITH PROBLEMS"
+                headline = (f"{_n(done_n)} of {_n(files_total)} files copied and checked. "
                             f"{_n(skipped_n + failed_n)} could not be copied (listed below).")
             else:
-                headline = (f"COMPLETE - all {_n(files_total)} files ({human(bytes_total)}) are in Google Drive "
-                            "and verified.")
+                word = "COMPLETE"
+                headline = (f"All {_n(files_total)} files ({human(bytes_total)}) are in Google Drive, "
+                            "copied and checked.")
         elif self.phase == "scanning":
-            headline = f"Listing your Dropbox... {_n(files_total + folders_total)} items found so far."
+            word, headline = "COPYING", f"Listing your Dropbox: {_n(files_total + folders_total)} items found so far."
         elif self.phase == "folders":
-            headline = "Creating the folder structure in Google Drive."
+            word, headline = "COPYING", "Creating the folder structure in Google Drive."
         elif self.phase == "copying":
-            headline = "Copying files."
+            word, headline = "COPYING", "Copying files."
+        elif self.phase == "starting" and not self.message:
+            word, headline = "COPYING", "Starting up."
         else:
+            word = STATUS_WORDS.get(self.phase, "PAUSED")
             headline = self.message or self.phase
+            for prefix in ("Paused: ", "Paused. "):  # the status word already says it
+                if headline.startswith(prefix):
+                    headline = headline[len(prefix):]
+                    headline = headline[:1].upper() + headline[1:]
 
         now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        lines = [
-            "DROPBOX -> GOOGLE DRIVE MIGRATION STATUS",
-            f"Last updated: {now}   (refreshes every {int(self.interval // 60)} minutes while running)",
-            "If 'Last updated' is more than 30 minutes old and the status isn't COMPLETE, the server has",
-            "stopped or lost its internet connection.",
+        lines = [TITLE]
+        lines += textwrap.wrap(f"STATUS: {word}. {headline}", WIDTH, subsequent_indent="        ")
+        if self.message and self.phase in ("done", "scanning", "folders", "copying", "starting"):
+            lines += textwrap.wrap(self.message, WIDTH)
+        lines += [
             "",
-            f"STATUS: {headline}",
+            f"Last updated: {now} (refreshes every {int(self.interval // 60)} minutes while running)",
+            "If 'Last updated' is more than 30 minutes old and the status isn't COMPLETE,",
+            "the server has stopped or lost its internet connection.",
         ]
-        if self.message and self.phase not in ("done", "scanning", "folders", "copying", "starting"):
-            pass  # message already used as the headline
-        elif self.message:
-            lines.append(self.message)
         lines.append("")
         if self.source_label or self.dest_label:
             lines += [f"From: Dropbox {self.source_label}", f"To:   Google Drive {self.dest_label}", ""]
@@ -123,7 +136,7 @@ class StatusFile:
             f"Still to copy:  {_n(max(remaining_n, 0))} files ({human(max(remaining_b, 0))})",
         ]
         if failed_n:
-            lines.append(f"Failed so far:  {_n(failed_n)} (retried automatically)")
+            lines.append(f"Failed so far:  {_n(failed_n)} (will be tried again automatically)")
         if skipped_n:
             lines.append(f"Cannot copy:    {_n(skipped_n)} (Dropbox won't release them; listed below)")
         if self.phase == "copying" and rate > 0 and remaining_b > 0:
@@ -132,19 +145,22 @@ class StatusFile:
             note = ""
             if days_by_limit > eta / 86400:
                 eta = days_by_limit * 86400
-                note = " (limited by Google's ~750 GB/day upload cap)"
-            lines.append(f"Speed:          {human(rate)}/s   Estimated time left: about {_dur(eta)}{note}")
-        lines += ["", "Every file is checked against Dropbox's checksum while downloading and against",
-                  "Google Drive's checksum after uploading. A file only counts as copied if both match."]
+                note = ", limited by Google's daily upload cap (about 750 GB)"
+            lines.append(f"Speed:          {human(rate)}/s")
+            lines.append(f"Time left:      about {_dur(eta)}{note}")
+        lines += ["", "Every file is checked against Dropbox's checksum while downloading and",
+                  "against Google Drive's checksum after uploading. A file only counts as",
+                  "copied and checked when both match."]
 
         problems = self.state.problems(limit=200)
         if problems:
-            lines += ["", f"FILES THAT COULD NOT BE COPIED (first {len(problems)}):"]
+            lines += ["", f"Files that could not be copied (first {len(problems)}):"]
             for p in problems:
                 tag = "will retry" if p["status"] == "failed" else "cannot copy"
                 lines.append(f"  [{tag}] {p['path_display']}")
                 if p["error"]:
-                    lines.append(f"      {p['error'][:300]}")
+                    lines += textwrap.wrap(p["error"][:300], WIDTH, initial_indent="      ",
+                                           subsequent_indent="      ")
         return "\n".join(lines) + "\n"
 
     def write_now(self) -> None:

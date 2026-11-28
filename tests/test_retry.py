@@ -58,7 +58,7 @@ def test_wait_for_network_blocks_until_back():
     sleeps = []
     wait_for_network(probe=lambda: states.pop(0), sleep=sleeps.append)
     assert sleeps == [15, 15]
-    with pytest.raises(IOError, match="unavailable"):
+    with pytest.raises(IOError, match="network has been down"):
         wait_for_network(max_wait=-1, probe=lambda: False, sleep=lambda s: None)
 
 

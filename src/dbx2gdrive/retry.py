@@ -72,13 +72,15 @@ def wait_for_network(max_wait: float = 6 * 3600, probe=network_ok, sleep=time.sl
         while not probe():
             waited = time.monotonic() - start
             if waited > max_wait:
-                raise IOError(f"network has been unavailable for {waited / 3600:.1f} hours")
+                raise IOError(f"the network has been down for {waited / 3600:.1f} hours")
             if waited - last_log >= 300 or last_log == 0.0:
-                log.warning("Network unavailable (can't reach Dropbox/Google); pausing transfers until it's back.")
+                log.warning("The network is down (can't reach Dropbox or Google). "
+                            "Copying is paused and will carry on by itself when it's back.")
                 last_log = waited or 1.0
             sleep(15)
         if last_log:
-            log.info("Network is back after %.0f minutes; resuming.", (time.monotonic() - start) / 60)
+            log.info("The network is back after about %.0f minutes. Copying carries on.",
+                     (time.monotonic() - start) / 60)
 
 
 def with_retries(fn, *, attempts=5, base_delay=2.0, max_delay=120.0, what="operation",
@@ -95,7 +97,7 @@ def with_retries(fn, *, attempts=5, base_delay=2.0, max_delay=120.0, what="opera
             if is_network_error(exc) and network_waits < max_network_waits:
                 # Not this file's fault: wait for the network instead of using up its retries.
                 network_waits += 1
-                log.warning("%s: network error (%s); waiting for the connection", what, type(exc).__name__)
+                log.warning("%s: network error (%s); waiting for the connection to come back", what, type(exc).__name__)
                 wait()
                 sleep(random.uniform(1, 5))
                 continue

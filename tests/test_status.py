@@ -17,7 +17,9 @@ def test_status_file_tracks_phases_and_completion():
     Migrator(src, dst, state, "ROOT", Options(workers=2, progress_interval=60), status=st).run()
     st.set_phase("done")
     text = status_text(dst)
-    assert "STATUS: COMPLETE - all 5 files" in text and "verified" in text
+    assert text.startswith("PACKHORSE STATUS REPORT: copying from Dropbox to Google Drive\nSTATUS: COMPLETE. All 5 files")
+    assert "copied and checked" in text
+    assert max(len(line) for line in text.splitlines()) <= 80
     assert "Files copied:   5 of 5  (100%)" in text
     assert "From: Dropbox a@dropbox" in text
     # Exactly one status file, in the destination root, updated in place.
@@ -32,10 +34,10 @@ def test_status_lists_problems_and_waits():
     Migrator(src, dst, state, "ROOT", Options(workers=2, progress_interval=60), status=st).run()
     st.set_phase("done")
     text = status_text(dst)
-    assert "FINISHED - 4 of 5 files" in text
+    assert "STATUS: FINISHED WITH PROBLEMS. 4 of 5 files copied and checked" in text
     assert "[cannot copy] /notes.txt" in text and "restricted content" in text
     st.set_phase("waiting", "Paused: Google's daily upload limit was reached.")
-    assert "STATUS: Paused: Google's daily upload limit" in status_text(dst)
+    assert "STATUS: PAUSED. Google's daily upload limit" in status_text(dst)
 
 
 def test_status_recreated_if_deleted_and_never_breaks_migration():

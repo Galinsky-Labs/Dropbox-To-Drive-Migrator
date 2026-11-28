@@ -99,13 +99,13 @@ class DropboxSource:
             if err.is_path():
                 p = err.get_path()
                 if p.is_not_found():
-                    return PermanentError("file no longer exists in Dropbox")
+                    return PermanentError("This file is no longer in Dropbox (deleted or moved since it was listed).")
                 if p.is_restricted_content():
-                    return PermanentError("Dropbox restricts downloading this file (e.g. copyright/DMCA)")
+                    return PermanentError("Dropbox won't release this file for download (often a copyright restriction), so it can't be copied.")
             if hasattr(err, "is_unsupported_file") and err.is_unsupported_file():
-                return PermanentError("Dropbox does not support downloading this file type")
+                return PermanentError("Dropbox doesn't offer this type of file for download, so it can't be copied.")
             if hasattr(err, "is_non_exportable") and err.is_non_exportable():
-                return PermanentError("Dropbox cannot export this file")
+                return PermanentError("Dropbox can't export this file, so it can't be copied.")
         except Exception:
             pass
         return exc

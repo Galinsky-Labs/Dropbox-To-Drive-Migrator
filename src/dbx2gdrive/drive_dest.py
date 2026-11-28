@@ -23,11 +23,14 @@ HTTP_TIMEOUT = 300
 FATAL_REASONS = {
     "storageQuotaExceeded": "Google Drive storage is full.",
     "teamDriveFileLimitExceeded": "The shared drive has hit its item limit.",
-    "uploadLimitExceeded": "Google's daily upload limit (~750 GB/day) was hit. Re-run in 24 hours to continue.",
-    "dailyLimitExceeded": "Google Drive API daily quota exhausted. Re-run tomorrow to continue.",
+    "uploadLimitExceeded": "Google's daily upload limit (about 750 GB) was reached. "
+                           "Run the same command again in 24 hours to carry on.",
+    "dailyLimitExceeded": "Google Drive's daily allowance of requests is used up. "
+                          "Run the same command again tomorrow to carry on.",
 }
-REAUTH_MESSAGE = ("Google sign-in has expired or was revoked (apps in 'Testing' status expire after 7 days). "
-                  "Run `dbx2gdrive auth google --client-secret <FILE>`, then re-run migrate to resume.")
+REAUTH_MESSAGE = ("Your Google sign-in has run out (in Testing mode it lasts 7 days). Nothing is lost. "
+                  "Sign in again with `dbx2gdrive auth google --client-secret <FILE>`, "
+                  "then run migrate again to pick up where it stopped.")
 # Limits that reset by themselves: a long-running service waits and resumes automatically.
 WAIT_REASONS = {"uploadLimitExceeded": 3600, "dailyLimitExceeded": 3600}
 RETRYABLE_REASONS = {"userRateLimitExceeded", "rateLimitExceeded", "backendError", "internalError"}
@@ -118,7 +121,8 @@ class DriveDest:
     def check_folder(self, folder_id: str) -> str:
         meta = self._exec(self.svc.files().get(fileId=folder_id, fields="id,name,mimeType", supportsAllDrives=True))
         if meta["mimeType"] != FOLDER_MIME:
-            raise SystemExit(f"Drive item {folder_id} ({meta['name']}) is not a folder")
+            raise SystemExit(f'"{meta["name"]}" in Google Drive is a file, not a folder. '
+                             "Use a folder's ID with --dest-folder-id.")
         return meta["name"]
 
     def find_child(self, parent_id: str, name: str, folder: bool):
