@@ -186,7 +186,7 @@ Do **not** claim: speed figures, numbers of users or terabytes moved, uptime, en
 | 9 | `status.py` header | `DROPBOX -> GOOGLE DRIVE MIGRATION STATUS` | `PACKHORSE STATUS REPORT: copying from Dropbox to Google Drive` |
 | 10 | `retry.py` | `Network unavailable (can't reach Dropbox/Google); pausing transfers until it's back.` | `The network is down (can't reach Dropbox or Google). Copying is paused and will carry on by itself when it's back.` |
 
-These are copy recommendations only. No code was changed.
+All ten rewrites were applied to the code on 28 November 2026 (see the Implementation log at the end of this file).
 
 ---
 
@@ -513,3 +513,28 @@ The product mostly shows progress counts (files, bytes, folders, failed, skipped
 - **Before public launch (required).** (1) Run a knockout trademark search for PACKHORSE in classes 9 and 42 (USPTO, UKIPO, EUIPO). (2) Open and re-read the Dropbox and Google branding pages cited in RESEARCH §4 to confirm the current wording. (3) Add the trademark notice to the README and the site.
 - **Versioning.** Semantic: major = name, logo or palette change; minor = new applications or tokens; patch = wording fixes. Record changes in the commit message. Update `version` in `brand.json` and the header of this file.
 - **Review.** Re-check the competitor table and the third-party brand guidelines every 12 months, or whenever Dropbox or Google change their developer branding rules.
+
+## Implementation log
+
+**2026-11-28: brand applied to the repository (owner approved all recommendations).**
+
+Applied:
+- **Name and notice (§0).** The product is presented as Packhorse in the README, `--help` text, `--version` output (`Packhorse (dbx2gdrive 1.0.0)`), package description, installer and status report. The command, package and module names stay `dbx2gdrive`. The full non-affiliation and trademark notice (including the Google Drive attribution) is at the end of the README and in the `--help` epilog.
+- **Descriptor and tagline (§0, §3).** Under the README logo and in `--help`.
+- **Copy rewrites 1–10 (§4).** All ten applied in `cli.py`, `drive_dest.py`, `dropbox_source.py`, `status.py` and `retry.py`, with the tests that assert them updated. The same voice rules were applied to nearby messages (other pause messages, the daily-limit messages, the end-of-run summary, sign-in prompts, skip reasons, help text): "paused", "Nothing has been lost", "copied and checked", no " - " hyphen-dashes, thousands separators and plurals in counts. In service mode, the Google sign-in message tells you to restart the service instead of running `migrate` again.
+- **Status report (§11).** First line `PACKHORSE STATUS REPORT: copying from Dropbox to Google Drive`. Second line is one status word in capitals (COPYING, PAUSED, COMPLETE, FINISHED WITH PROBLEMS) and a plain sentence. Lines wrap at 80 columns. The "If 'Last updated' is more than 30 minutes old…" line is kept. The time-left estimate names Google's daily upload cap (about 750 GB). File name `_Migration status.txt` unchanged.
+- **Terminal output (§11).** `migrate` first logs `Packhorse (dbx2gdrive 1.0.0): copying from Dropbox to Google Drive`. No ASCII-art banner. Installer keeps "Step 1 of 2".
+- **systemd unit (§11).** `Description=Packhorse: copy Dropbox to Google Drive` in `deploy/install-vm.sh`.
+- **README (§3, §4, §11, §12).** `logo.svg` at 48 px height, with `logo/logo-reversed.svg` (the mono lockup in Parchment, per §5) for dark mode, then the descriptor line and tagline. A "Before you start: what to expect" section puts the limits (daily cap, what doesn't transfer, copy not sync, 7-day sign-in) before setup. Naming guidance for users' own app registrations (§0). "Dropbox" and "Google Drive" written in full. "Simple"/"just" removed from setup steps.
+- **Social images (§11).** `social/og-card.png` (1200×630) and `social/avatar-400.png` / `social/avatar-800.png`, rendered from the supplied SVGs with Bitter and Source Sans 3 (OFL, from @fontsource; fonts are not committed).
+- **Tokens.** `brand.json` promise now says "both services", matching §1.
+
+Not applicable (no web surface in this repo, so nothing to change): colour tokens and CSS (§6), web typography and self-hosted fonts (§7), layout, components, motion, focus rings and target sizes (§8, §12), data visualisation (§10), favicon/app-icon PNGs, landing page, email and slide templates (§11). Apply them when a docs site or web status page is built.
+
+Still to do (needs the owner or legal):
+- Knockout trademark search for PACKHORSE in classes 9 and 42 (USPTO, UKIPO, EUIPO) before public launch (§13).
+- Re-read the Dropbox and Google branding pages cited in RESEARCH §4 to confirm the notice wording (§13).
+- Optional repository rename to a brand-led name, keeping `dbx2gdrive` as the command (§0).
+- Upload `social/og-card.png` as the GitHub repository's social preview image (repository Settings → General → Social preview).
+- Render service name `dropbox-to-drive-migrator` in `render.yaml` left unchanged; renaming it changes the hosting account.
+- Diorama imagery (§9) has not been commissioned.

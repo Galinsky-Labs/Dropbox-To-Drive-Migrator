@@ -10,7 +10,7 @@
       "The whole load, not just the top layer."
     ],
     "positioning": "For people moving a large personal or small-business Dropbox into Google Drive without a Workspace admin console or a per-gigabyte bill, Packhorse is the self-run copier that streams every file across and checks it on both ends. Unlike sync tools that fall back to comparing file sizes, it confirms each file against the Dropbox content hash and the Google Drive MD5 before counting it as done.",
-    "promise": "If Packhorse says a file is copied, it was checked against both clouds. If it could not copy something, it tells you which file and why.",
+    "promise": "If Packhorse says a file is copied, it was checked against both services. If it could not copy something, it tells you which file and why.",
     "pitch_10": "Copies your whole Dropbox into Google Drive, checking every file.",
     "pitch_30": "Packhorse copies an entire Dropbox account into Google Drive: folders, team folders, Paper docs and all. It streams through memory, resumes after any interruption, and checks every file on both ends.",
     "values": [
