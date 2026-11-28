@@ -1,0 +1,162 @@
+{
+  "name": "Packhorse",
+  "slug": "packhorse",
+  "version": "1.0",
+  "organization": "Galinsky Labs",
+  "essence": {
+    "tagline": "Every file carried across. Every file checked.",
+    "alt_taglines": [
+      "Slow is fine. Lost is not.",
+      "The whole load, not just the top layer."
+    ],
+    "positioning": "For people moving a large personal or small-business Dropbox into Google Drive without a Workspace admin console or a per-gigabyte bill, Packhorse is the self-run copier that streams every file across and checks it on both ends. Unlike sync tools that fall back to comparing file sizes, it confirms each file against the Dropbox content hash and the Google Drive MD5 before counting it as done.",
+    "promise": "If Packhorse says a file is copied, it was checked against both clouds. If it could not copy something, it tells you which file and why.",
+    "pitch_10": "Copies your whole Dropbox into Google Drive, checking every file.",
+    "pitch_30": "Packhorse copies an entire Dropbox account into Google Drive: folders, team folders, Paper docs and all. It streams through memory, resumes after any interruption, and checks every file on both ends.",
+    "values": [
+      "Carry everything: empty folders, team folders and Paper docs come across, nothing silently dropped",
+      "Count honestly: a file is done only when both checksums match",
+      "Keep going: outages, daily limits and expired sign-ins pause the work, they do not end it",
+      "Never delete: it copies and never removes anything from either side",
+      "Say it plainly: every message tells you what happened and what to do next"
+    ],
+    "personality": [
+      "steady, not slow-witted",
+      "careful, not fussy",
+      "plain-spoken, not folksy",
+      "candid about limits, not alarmist",
+      "self-reliant, not lonely or hacker-elitist"
+    ],
+    "archetype": "Caregiver with a Sage streak: the trustworthy carrier who also shows its working",
+    "audiences": [
+      "Individuals and families with hundreds of GB to several TB in a personal Dropbox, moving to Google Drive / Google One",
+      "Owners and office managers of small businesses on Dropbox Business who are moving to Google Workspace without an IT department",
+      "Freelance IT helpers and technical relatives who run the migration on someone else's behalf"
+    ]
+  },
+  "voice": {
+    "principles": [
+      "Say what happened, then what to do next",
+      "Name the real limit (750 GB a day, the 7-day sign-in) instead of hiding it",
+      "Talk about files and folders, not objects, blobs or payloads",
+      "Calm by default; capital letters only for the single status word",
+      "Refer to Dropbox and Google Drive by full name, only to say what Packhorse works with"
+    ],
+    "use": [
+      "copy", "copied and checked", "carry across", "pick up where it stopped", "paused", "skipped (cannot be copied)",
+      "sign-in", "destination Google account", "nothing is deleted", "re-run the same command"
+    ],
+    "avoid": [
+      "sync (it is a copy)", "seamless", "effortless", "lightning-fast", "blazing", "magic", "AI-powered",
+      "official", "partner", "certified", "Dropbox-approved", "Google-approved", "100% guaranteed",
+      "fatal", "abort", "illegal", "user error"
+    ]
+  },
+  "colors": {
+    "primary": "#6B3420",
+    "secondary": "#4E6152",
+    "accent": "#E08A2E",
+    "background": "#F5EFE3",
+    "surface": "#FFFBF4",
+    "text": "#2A1F18",
+    "text_muted": "#6A5B4F",
+    "success": "#2F6B3E",
+    "warning": "#8A5300",
+    "danger": "#A3302A",
+    "info": "#2F5874",
+    "palette": [
+      { "name": "Saddle", "hex": "#6B3420", "role": "primary: logo disc, primary buttons, links, headings accent" },
+      { "name": "Pennine", "hex": "#4E6152", "role": "secondary: secondary buttons, rules, illustration hills" },
+      { "name": "Lantern", "hex": "#E08A2E", "role": "accent: progress fill, highlights, the lantern dot; never as text on light" },
+      { "name": "Oat", "hex": "#F5EFE3", "role": "page background" },
+      { "name": "Linen", "hex": "#FFFBF4", "role": "cards and input surfaces" },
+      { "name": "Drystone", "hex": "#D9CFBE", "role": "borders, dividers, pending state" },
+      { "name": "Peat", "hex": "#2A1F18", "role": "body text" },
+      { "name": "Bark", "hex": "#6A5B4F", "role": "secondary text, captions" },
+      { "name": "Moss", "hex": "#2F6B3E", "role": "success / copied and checked" },
+      { "name": "Ochre", "hex": "#8A5300", "role": "warning / paused, skipped" },
+      { "name": "Rust", "hex": "#A3302A", "role": "danger / failed" },
+      { "name": "Slate", "hex": "#2F5874", "role": "info / links in long-form docs" }
+    ],
+    "dark": {
+      "background": "#1D1713",
+      "surface": "#2A221C",
+      "text": "#F2E9DA",
+      "text_muted": "#B9AA98",
+      "primary": "#D9906B",
+      "accent": "#EE9C48",
+      "success": "#7FC28F",
+      "warning": "#E6B455",
+      "danger": "#F08A80",
+      "info": "#8DB8D8",
+      "secondary": "#9DB3A2"
+    },
+    "dataviz": ["#6B3420", "#E08A2E", "#2F5874", "#9DB3A2", "#8A5300", "#D9906B"]
+  },
+  "typography": {
+    "display": {
+      "family": "Bitter",
+      "fallback": "'Roboto Slab', 'Rockwell', 'Georgia', serif",
+      "weights": [600, 700],
+      "source": "https://fonts.google.com/specimen/Bitter",
+      "license": "SIL Open Font License 1.1"
+    },
+    "text": {
+      "family": "Source Sans 3",
+      "fallback": "'Segoe UI', 'Helvetica Neue', Arial, system-ui, sans-serif",
+      "weights": [400, 600, 700],
+      "source": "https://fonts.google.com/specimen/Source+Sans+3",
+      "license": "SIL Open Font License 1.1"
+    },
+    "mono": {
+      "family": "IBM Plex Mono",
+      "fallback": "ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'DejaVu Sans Mono', monospace",
+      "weights": [400, 600],
+      "source": "https://fonts.google.com/specimen/IBM+Plex+Mono",
+      "license": "SIL Open Font License 1.1"
+    },
+    "scale": [
+      { "name": "display", "size_px": 48, "line_height": 1.1, "weight": 700, "tracking_em": -0.01 },
+      { "name": "h1", "size_px": 36, "line_height": 1.15, "weight": 700, "tracking_em": -0.005 },
+      { "name": "h2", "size_px": 28, "line_height": 1.2, "weight": 700, "tracking_em": 0 },
+      { "name": "h3", "size_px": 22, "line_height": 1.3, "weight": 600, "tracking_em": 0 },
+      { "name": "body-lg", "size_px": 20, "line_height": 1.55, "weight": 400, "tracking_em": 0 },
+      { "name": "body", "size_px": 18, "line_height": 1.6, "weight": 400, "tracking_em": 0 },
+      { "name": "small", "size_px": 15, "line_height": 1.5, "weight": 400, "tracking_em": 0.005 },
+      { "name": "code", "size_px": 16, "line_height": 1.55, "weight": 400, "tracking_em": 0 },
+      { "name": "label", "size_px": 14, "line_height": 1.4, "weight": 600, "tracking_em": 0.04 }
+    ]
+  },
+  "imagery": {
+    "style": "handmade miniature diorama: felt, clay and linen on an old packhorse trail, soft overcast morning light",
+    "art_direction": "Handmade miniature diorama, photographed like a 1970s children's-book model set: a sturdy felt packhorse with canvas panniers crossing a single-arch drystone packhorse bridge over a moorland stream, heading left to right. Palette: saddle brown #6B3420, oat cream #F5EFE3, heath grey-green #4E6152, drystone beige #D9CFBE, one warm amber lantern #E08A2E hanging from the pack. Soft overcast early-morning daylight, gentle long shadows, faint mist. Materials: wool felt, unglazed clay, linen, hand-cut card hills, real small stones. Centred composition, three-quarter overhead view, generous calm empty space around the scene, shallow depth of field. Quiet, careful, unhurried. No text, letters or logos in the image.",
+    "avoid": [
+      "text, letters, numbers or logos of any kind",
+      "the Dropbox open-box symbol, the Google Drive triangle, or Dropbox blue / Google green-yellow-blue colour sets",
+      "cloud icons, glowing data streams, circuit boards, server racks, neon, dark sci-fi or cyberpunk",
+      "stock photos of people pointing at laptops",
+      "trucks, rockets, lightning bolts or speed lines",
+      "sad, overloaded or mistreated animals"
+    ],
+    "mood": ["steady", "careful", "warm", "unhurried", "trustworthy"],
+    "subjects": [
+      "packhorse with panniers on a stone trail",
+      "single-arch packhorse bridges",
+      "waymark posts and discs on moorland paths",
+      "neatly packed and labelled bundles, boxes avoided in favour of panniers and bales",
+      "a lantern at dawn"
+    ]
+  },
+  "logo": {
+    "primary": "brand/logo/logo.svg",
+    "mark": "brand/logo/mark.svg",
+    "mono": "brand/logo/logo-mono.svg",
+    "concept": "A trail waymark disc holding a single-arch packhorse bridge: the crossing between two places, built to carry heavy loads. A lantern to the right marks the direction of travel and the work that carries on through the night.",
+    "min_size_px": 16
+  },
+  "layout": {
+    "radius_px": 6,
+    "spacing_px": [4, 8, 12, 16, 24, 32, 48, 64, 96],
+    "motion": "Unhurried and functional: 150 ms for hover/focus, 250 ms ease-out cubic-bezier(0.2, 0, 0, 1) for panels; progress bars move linearly; no bounce; respect prefers-reduced-motion by removing all non-essential motion."
+  }
+}

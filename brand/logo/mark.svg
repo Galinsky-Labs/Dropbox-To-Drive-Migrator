@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="t">
+  <title id="t">Packhorse mark</title>
+  <circle cx="32" cy="32" r="31" fill="#6B3420"/>
+  <path d="M7 38Q32 16 57 38V50H44.5A12.5 12.5 0 0 0 19.5 50H7Z" fill="#F5EFE3"/>
+  <circle cx="45" cy="18.5" r="5" fill="#E08A2E"/>
+</svg>
