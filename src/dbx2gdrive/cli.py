@@ -145,8 +145,11 @@ def _migrate_once(args, service: bool = False) -> int:
 
     if args.dry_run:
         state = State(":memory:")
-        m = Migrator(src, None, state, "", Options(source_root=args.source))
+        m = Migrator(src, None, state, "", Options(source_root=args.source, exclude=args.exclude or ()))
         m.scan()
+        if m.excluded:
+            print(f"\nExcluded by --exclude: {_files(m.excluded, 'item')} (folders count once; "
+                  "their contents are left out too).")
         _print_summary(state, dry_run=True)
         return 0
 
@@ -184,7 +187,7 @@ def _migrate_once(args, service: bool = False) -> int:
     _STATUS = status
     status.start()
     opts = Options(source_root=args.source, workers=args.workers, retry_skipped=args.retry_skipped,
-                   skip_scan=args.skip_scan)
+                   skip_scan=args.skip_scan, exclude=args.exclude or ())
     migrator = Migrator(src, dst, state, root_id, opts, status=status)
     try:
         migrator.run()
@@ -271,6 +274,23 @@ def _print_summary(state, dry_run: bool = False) -> int:
     return 1
 
 
+def _write_problems_csv(state, dest: str) -> int:
+    """Write every failed or skipped item (no limit) as CSV; '-' writes to stdout."""
+    import csv
+
+    rows = state.problems(limit=None)
+    out = sys.stdout if dest == "-" else open(dest, "w", newline="", encoding="utf-8")
+    try:
+        w = csv.writer(out)
+        w.writerow(["path", "kind", "size_bytes", "status", "attempts", "error"])
+        for r in rows:
+            w.writerow([r["path_display"], r["kind"], r["size"], r["status"], r["attempts"], r["error"] or ""])
+    finally:
+        if out is not sys.stdout:
+            out.close()
+    return len(rows)
+
+
 def cmd_status(args) -> int:
     from .state import State
 
@@ -281,6 +301,10 @@ def cmd_status(args) -> int:
         raise SystemExit(f"There's no progress database at {path} yet. Run `dbx2gdrive migrate` first.")
     state = State(path)
     rc = _print_summary(state)
+    if args.csv:
+        n = _write_problems_csv(state, args.csv)
+        print(f"Problem list ({_files(n, 'item')}) written to {'stdout' if args.csv == '-' else args.csv}",
+              file=sys.stderr if args.csv == "-" else sys.stdout)
     if args.problems:
         print()
         for r in state.problems(limit=args.limit):
@@ -332,6 +356,10 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--retry-skipped", action="store_true", help="also try again the files skipped earlier because they couldn't be copied")
     m.add_argument("--home-only", action="store_true",
                    help="business accounts: copy only your member folder, not the team space")
+    m.add_argument("--exclude", action="append", metavar="PATTERN",
+                   help="leave out matching files and folders (repeatable). A name pattern such as "
+                        "'.DS_Store' or '*.tmp', or a path pattern starting with '/' such as '/Archive/Old*'. "
+                        "Case-insensitive; excluding a folder leaves out everything in it")
     m.add_argument("--log-file", help="also write the log to this file")
     m.set_defaults(func=cmd_migrate)
 
@@ -339,6 +367,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--state", help="progress database: a file path or a postgres:// URL")
     s.add_argument("--problems", action="store_true", help="problem list: files not copied yet or skipped, and why")
     s.add_argument("--limit", type=int, default=200)
+    s.add_argument("--csv", metavar="FILE",
+                   help="write the full problem list (no limit) to a CSV file, for a spreadsheet ('-' for stdout)")
     s.set_defaults(func=cmd_status)
     return p
 

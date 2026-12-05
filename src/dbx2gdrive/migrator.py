@@ -1,11 +1,12 @@
 """Orchestrates scan -> folders -> files, with concurrency, resume and progress reporting."""
 
+import fnmatch
 import logging
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from typing import Optional
+from typing import Optional, Sequence
 
 from .models import Entry
 from .retry import FatalError, PermanentError, with_retries
@@ -35,6 +36,7 @@ class Options:
     skip_scan: bool = False
     attempts: int = 5
     progress_interval: float = 30.0
+    exclude: Sequence[str] = ()  # glob patterns; see Migrator.is_excluded
 
 
 class Migrator:
@@ -47,14 +49,37 @@ class Migrator:
         self._fatal: Optional[BaseException] = None
         self._lock = threading.Lock()
         self.files_done = self.files_failed = self.bytes_done = 0
+        self.excluded = 0
+        self._exclude = [p.strip().lower() for p in opts.exclude if p and p.strip()]
+
+    def is_excluded(self, path_lower: str) -> bool:
+        """True if this path, or any folder above it (below the source root), matches an --exclude
+        pattern. A pattern without '/' matches a single name (e.g. '.DS_Store', '*.tmp'); a pattern
+        with '/' matches the path relative to the source root (e.g. '/Archive/Old*'). Case-insensitive,
+        like Dropbox paths."""
+        if not self._exclude:
+            return False
+        rel = path_lower[len(self.root_lower):] if path_lower.startswith(self.root_lower) else path_lower
+        parts = [p for p in rel.split("/") if p]
+        for i in range(len(parts)):
+            name, sub = parts[i], "/" + "/".join(parts[:i + 1])
+            for pat in self._exclude:
+                target = sub if "/" in pat else name
+                if fnmatch.fnmatchcase(target, pat if not pat.endswith("/") else pat.rstrip("/")):
+                    return True
+        return False
 
     # -- phases ---------------------------------------------------------------
     def scan(self) -> int:
         log.info("Scanning Dropbox%s ...", f" folder {self.opts.source_root}" if self.root_lower else "")
-        batch, count = [], 0
+        batch, count, excluded_keys = [], 0, []
         for entry in self.src.list_all(self.opts.source_root):
             if entry.path_lower == self.root_lower:
                 continue  # the source folder itself maps to the Drive destination folder
+            if self.is_excluded(entry.path_lower):
+                self.excluded += 1
+                excluded_keys.append(entry.path_lower)
+                continue
             batch.append(entry)
             if len(batch) >= 1000:
                 self.state.upsert_entries(batch)
@@ -63,7 +88,12 @@ class Migrator:
                 log.info("  ... %d items listed", count)
         self.state.upsert_entries(batch)
         count += len(batch)
-        log.info("Listing complete: %d items", count)
+        if excluded_keys:
+            # Anything listed by an earlier run but now excluded is dropped from the to-do list.
+            # Copies already in Google Drive are left alone (Packhorse never deletes).
+            self.state.forget_unfinished(excluded_keys)
+        log.info("Listing complete: %d items%s", count,
+                 f" ({self.excluded} excluded by --exclude)" if self.excluded else "")
         return count
 
     def _parent_id(self, parent_lower: str) -> Optional[str]:

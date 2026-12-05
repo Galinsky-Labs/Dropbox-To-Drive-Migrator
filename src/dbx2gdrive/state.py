@@ -164,6 +164,13 @@ class State:
             with self._lock:
                 self.db.executemany(UPSERT, rows)
 
+    def forget_unfinished(self, path_lowers: Iterable[str]) -> None:
+        """Drop items that are not yet copied (e.g. newly excluded); finished ones stay recorded."""
+        rows = [(k,) for k in path_lowers]
+        if rows:
+            with self._lock:
+                self.db.executemany("DELETE FROM items WHERE path_lower=? AND status!='done'", rows)
+
     # -- queries --------------------------------------------------------------
     def folder_depths(self) -> List[int]:
         rows = self._all("SELECT DISTINCT depth FROM items WHERE kind='folder' AND status!='done' ORDER BY depth")
@@ -218,10 +225,12 @@ class State:
             out[(r["kind"], r["status"])] = (int(r["n"]), int(r["b"]))
         return out
 
-    def problems(self, limit: int = 50):
-        return self._all(
-            "SELECT path_display, status, error FROM items WHERE status IN ('failed','skipped') "
-            "ORDER BY path_lower LIMIT ?", (limit,))
+    def problems(self, limit: Optional[int] = 50):
+        sql = ("SELECT path_display, kind, size, status, attempts, error FROM items "
+               "WHERE status IN ('failed','skipped') ORDER BY path_lower")
+        if limit is None or limit <= 0:
+            return self._all(sql)
+        return self._all(sql + " LIMIT ?", (limit,))
 
     def undownloadable_count(self) -> int:
         return int(self._one("SELECT COUNT(*) AS n FROM items "

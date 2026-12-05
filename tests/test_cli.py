@@ -185,3 +185,42 @@ def test_pause_messages_say_nothing_is_lost():
                     "Once that's fixed, restart the service and it carries on from here.")
     reauth = cli._paused(FatalError(REAUTH_MESSAGE))
     assert "Nothing is lost" in reauth and reauth.endswith("then restart the service and it carries on from here.")
+
+
+def test_dry_run_reports_excluded(wired, tmp_path, capsys):
+    assert cli.main(["--config-dir", str(tmp_path), "migrate", "--dry-run", "--exclude", "/A"]) == 0
+    out = capsys.readouterr().out
+    assert "1 file (2 B) in 0 folders would be copied" in out
+    assert "Excluded by --exclude: 2 items" in out
+
+
+def test_migrate_exclude_and_status_csv(wired, tmp_path, capsys):
+    import csv
+
+    base = ["--config-dir", str(tmp_path)]
+    assert cli.main(base + ["migrate", "--exclude", "x.txt"]) == 0
+    root = next(fid for fid, it in wired.items.items() if it["name"] == "Dropbox")
+    assert wired.tree(root) == {"/A": None, "/y.txt": b"yy"}
+
+    out_csv = tmp_path / "problems.csv"
+    assert cli.main(base + ["status", "--csv", str(out_csv)]) == 0
+    rows = list(csv.reader(out_csv.open()))
+    assert rows == [["path", "kind", "size_bytes", "status", "attempts", "error"]]
+    assert "Problem list (0 items) written to" in capsys.readouterr().out
+
+
+def test_status_csv_lists_every_problem(tmp_path, capsys):
+    import csv
+
+    from dbx2gdrive.state import State
+    db = tmp_path / "state.sqlite3"
+    state = State(str(db))
+    state.upsert_entries([file(f"/f{i}, \"q\".bin", b"z" * i) for i in range(3)])
+    state.mark_error('/f0, "q".bin', "network, reset", permanent=False)
+    state.mark_error('/f2, "q".bin', "restricted content", permanent=True)
+    assert cli.main(["--config-dir", str(tmp_path), "status", "--limit", "1", "--csv", "-"]) == 1
+    out = capsys.readouterr().out
+    rows = list(csv.reader(out[out.index("path,kind"):].splitlines()))
+    assert rows[1] == ['/f0, "q".bin', "file", "0", "failed", "0", "network, reset"]
+    assert rows[2] == ['/f2, "q".bin', "file", "2", "skipped", "0", "restricted content"]
+    assert len(rows) == 3  # --limit applies to the printed list only, not the CSV
