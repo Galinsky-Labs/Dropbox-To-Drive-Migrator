@@ -156,3 +156,33 @@ def test_retry_after_lost_response_does_not_duplicate():
     dst.upload = flaky
     run(src, dst, state)
     assert dst.tree("ROOT") == expected(entries)
+
+
+def test_exclude_patterns_skip_names_paths_and_folder_contents():
+    entries = account() + [file("/Photos/.DS_Store", b"junk"), file("/Docs/tmp.TMP", b"t")]
+    src, dst, state = FakeSource(entries), FakeDrive(), State(":memory:")
+    m = run(src, dst, state, exclude=[".ds_store", "*.tmp", "/Photos/2020"])
+    tree = dst.tree("ROOT")
+    assert "/Photos/.DS_Store" not in tree and "/Docs/tmp.TMP" not in tree
+    assert "/Photos/2020" not in tree and "/Photos/2020/a.jpg" not in tree
+    assert "/Photos/b.png" in tree and "/notes.txt" in tree
+    assert m.excluded == 4  # .DS_Store, tmp.TMP, the 2020 folder and its file
+    assert state.get("/photos/2020/a.jpg") is None
+
+
+def test_exclude_is_relative_to_source_root_and_drops_unfinished_items():
+    entries = account()
+    src, dst, state = FakeSource(entries), FakeDrive(), State(":memory:")
+    Migrator(src, dst, state, "ROOT", Options(source_root="/Photos")).scan()
+    assert state.get("/photos/b.png")["status"] == "pending"
+    m = run(src, dst, state, source_root="/Photos", exclude=["/b.png"])
+    assert state.get("/photos/b.png") is None  # newly excluded and not yet copied: forgotten
+    assert "/2020/a.jpg" in dst.tree("ROOT") and "/b.png" not in dst.tree("ROOT")
+    assert m.excluded == 1
+
+
+def test_exclude_keeps_record_of_files_already_copied():
+    src, dst, state = FakeSource(account()), FakeDrive(), State(":memory:")
+    run(src, dst, state)
+    run(src, dst, state, exclude=["notes.txt"])
+    assert state.get("/notes.txt")["status"] == "done"  # never deleted, just no longer listed

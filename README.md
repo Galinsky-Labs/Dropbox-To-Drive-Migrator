@@ -140,6 +140,7 @@ Check progress, including from another terminal while it runs:
 ```bash
 dbx2gdrive status
 dbx2gdrive status --problems   # the problem list: files not copied yet or skipped, and why
+dbx2gdrive status --csv problems.csv   # the full problem list as a spreadsheet file
 ```
 
 ### Options
@@ -153,6 +154,7 @@ dbx2gdrive status --problems   # the problem list: files not copied yet or skipp
 | `--workers N` | Parallel transfers (default 4; 8–16 works well on fast links) |
 | `--skip-scan` | Don't list Dropbox again; finish what's still to copy from the last listing |
 | `--retry-skipped` | Try again the files that were skipped because they couldn't be copied |
+| `--exclude PATTERN` | Leave out matching files and folders (repeatable): a name such as `.DS_Store` or `*.tmp`, or a path from the source folder such as `/Archive/Old*`. Case-insensitive; excluding a folder leaves out everything in it. Copies already made are never deleted |
 | `--home-only` | Business accounts: only your member folder, not the team space |
 | `--state FILE_OR_URL` | Progress database: a file, or a `postgres://` URL (also `$DBX2GDRIVE_STATE` / `$DATABASE_URL`) |
 | `--service` | Service mode, for servers: never exit; wait out daily limits, retry failures, then idle when done |
