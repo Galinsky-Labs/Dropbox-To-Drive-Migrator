@@ -1,0 +1,217 @@
+# Gitfinity agent: keeps this repository undeletable by sending every branch, tag and note to a Capsule hub after
+# every push, once a week, and on demand. The hubs are tried in order (Gitfinity, then Daternity, then
+# Resurrection); the first one that accepts is enough, because every hub shares what it receives with the others.
+#
+# Install: save this file as .github/workflows/gitfinity.yml in the repository. The copy on your Gitfinity dashboard
+# ("Protect a repo") already lists your hubs; otherwise set the repository variable CAPSULE_HUBS to the hub URLs, in
+# order, separated by spaces.
+#
+# How it proves who it is: a short-lived GitHub OIDC token (audience "gitfinity") that names this repository; no
+# secret is stored anywhere. Only git, curl and bash are used (no third-party actions). The token is never printed.
+# The hubs run on Render's free plan and sleep when idle, so each hub is woken (GET /healthz, up to 5 minutes)
+# before it is asked anything, and a fresh token is fetched for each hub.
+name: Gitfinity
+
+on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  schedule:
+    - cron: '37 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: gitfinity-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  protect:
+    name: Protect this repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Send every branch, tag and note to a hub
+        shell: bash
+        env:
+          CAPSULE_HUBS: ${{ vars.CAPSULE_HUBS || 'https://gitfinity.onrender.com https://daternity.onrender.com https://resurrection-1y5e.onrender.com' }}
+          GITFINITY_AUDIENCE: gitfinity
+          FETCH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # --- gitfinity-agent v2 ---
+          set -euo pipefail
+          umask 077
+          WAKE_SECONDS="${GITFINITY_WAKE_SECONDS:-300}"
+          WAKE_PAUSE="${GITFINITY_WAKE_PAUSE:-10}"
+          say() { printf '%s\n' "$*"; }
+          summary() { if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"; fi; }
+          note() { say "$1: $2"; summary "| $1 | $2 |"; }
+          fail() { say "::error::$*"; summary ""; summary "### Gitfinity: not protected"; summary ""; summary "$*"; exit 1; }
+
+          case "${CAPSULE_HUBS:-}" in
+            ''|*__CAPSULE_HUBS__*) fail "No hub is configured. Copy this workflow from your Gitfinity dashboard (Protect a repo), or set the repository variable CAPSULE_HUBS to your hub URLs." ;;
+          esac
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            fail "No OIDC token is available: the workflow needs 'permissions: id-token: write'."
+          fi
+          REPO="${GITHUB_REPOSITORY:?}"
+          SERVER="${GITHUB_SERVER_URL:-https://github.com}"
+          WORK="$(mktemp -d)"
+          trap 'rm -rf "$WORK"' EXIT
+          MIRROR="$WORK/mirror.git"
+
+          # 1. A complete copy: every branch, tag and note (never a shallow or single-branch checkout).
+          git init -q --bare "$MIRROR"
+          BASIC="$(printf 'x-access-token:%s' "${FETCH_TOKEN:-}" | base64 | tr -d '\n')"
+          fetch_all() {
+            GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${SERVER}/.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $BASIC" \
+              git -C "$MIRROR" fetch --quiet --no-tags --no-write-fetch-head "$@" "$SERVER/$REPO.git" \
+              '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' '+refs/notes/*:refs/notes/*'
+          }
+          fetch_all || fail "Could not fetch $REPO (does the workflow have 'contents: read'?)."
+          if [ -f "$MIRROR/shallow" ]; then fetch_all --unshallow || fail "Could not fetch the full history of $REPO."; fi
+          BASIC=""
+          if [ -n "${DEFAULT_BRANCH:-}" ] && git -C "$MIRROR" show-ref --verify --quiet "refs/heads/$DEFAULT_BRANCH"; then
+            git -C "$MIRROR" symbolic-ref HEAD "refs/heads/$DEFAULT_BRANCH"
+          else
+            FIRST="$(git -C "$MIRROR" for-each-ref --count=1 --format='%(refname)' refs/heads)"
+            if [ -n "$FIRST" ]; then git -C "$MIRROR" symbolic-ref HEAD "$FIRST"; fi
+          fi
+          HEADREF="$(git -C "$MIRROR" symbolic-ref -q HEAD || true)"
+          git -C "$MIRROR" for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags refs/notes | LC_ALL=C sort > "$WORK/refs"
+          NREFS="$(wc -l < "$WORK/refs" | tr -d ' ')"
+          if [ "$NREFS" = 0 ]; then
+            say "This repository has no commits yet: nothing to protect."
+            summary "### Gitfinity: nothing to protect yet (no commits)"
+            exit 0
+          fi
+
+          # 2. Helpers. The OIDC token only ever lives in $WORK/auth (mode 600), read by curl as a header file.
+          printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" > "$WORK/request-auth"
+          new_token() { # a fresh token for the next hub (they live a few minutes; waking a hub can take longer)
+            local json tok
+            json="$(curl -fsS --max-time 30 --retry 3 -H @"$WORK/request-auth" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${GITFINITY_AUDIENCE}")" || return 1
+            tok="$(printf '%s' "$json" | sed -n 's/.*"value"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+            json=""
+            [ -n "$tok" ] || return 1
+            printf 'Authorization: Bearer %s\n' "$tok" > "$WORK/auth"
+            tok=""
+          }
+          wake() { # $1 = hub: 0 = ready, 1 = no answer in time, 2 = not configured
+            local deadline code
+            deadline=$(( $(date +%s) + WAKE_SECONDS ))
+            while :; do
+              : > "$WORK/health"
+              code="$(curl -sS --max-time 90 -o "$WORK/health" -w '%{http_code}' "$1/healthz" || true)"
+              if [ "${code:-000}" = 200 ]; then
+                if grep -q '"unconfigured":true' "$WORK/health"; then return 2; fi
+                if grep -q '"ready":true' "$WORK/health"; then return 0; fi
+              fi
+              if [ "$(date +%s)" -ge "$deadline" ]; then return 1; fi
+              sleep "$WAKE_PAUSE"
+            done
+          }
+          bundle() { # $1 = output file, $2 = file of commits the hub already has (may be empty); 2 = nothing new
+            { echo --branches; echo --tags; echo '--glob=refs/notes/*'; if [ -s "$2" ]; then echo --not; cat "$2"; fi; } > "$WORK/revs"
+            if git -C "$MIRROR" bundle create -q "$1" --stdin < "$WORK/revs" 2> "$WORK/bundle.err"; then return 0; fi
+            if grep -q 'Refusing to create empty bundle' "$WORK/bundle.err"; then rm -f "$1"; return 2; fi
+            cat "$WORK/bundle.err" >&2
+            return 1
+          }
+          prepare() { # $1 = bundle file or "": the upload = the complete ref list, then the bundle
+            { printf 'gitfinity-upload/1\n'
+              if [ -n "$HEADREF" ]; then printf 'head %s\n' "$HEADREF"; fi
+              sed 's/^/ref /' "$WORK/refs"
+              printf '\n'
+              if [ -n "$1" ]; then cat "$1"; fi
+            } > "$WORK/upload"
+          }
+          fits() { [ -z "$MAXB" ] || [ "$(stat -c %s "$WORK/upload")" -le "$MAXB" ]; }
+          send() { # $1 = hub: prints the HTTP status; one retry when the hub is busy or restarting
+            local code
+            : > "$WORK/response"
+            code="$(curl -sS --max-time 1800 -o "$WORK/response" -w '%{http_code}' -H @"$WORK/auth" \
+              -H 'Content-Type: application/octet-stream' --data-binary @"$WORK/upload" "$1/api/ingest/git?repo=$REPO" || true)"
+            case "${code:-000}" in
+              000|502|503|504)
+                sleep 30
+                if new_token; then
+                  code="$(curl -sS --max-time 1800 -o "$WORK/response" -w '%{http_code}' -H @"$WORK/auth" \
+                    -H 'Content-Type: application/octet-stream' --data-binary @"$WORK/upload" "$1/api/ingest/git?repo=$REPO" || true)"
+                fi ;;
+            esac
+            printf '%s' "${code:-000}"
+          }
+          field() { sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\{0,1\}\([^\",}]*\)\"\{0,1\}.*/\1/p" "$WORK/response" | head -n 1; }
+
+          # 3. The hubs in order: wake, ask what it holds, send only what it lacks; stop at the first that accepts.
+          ACCEPTED=""
+          summary "### Gitfinity"
+          summary ""
+          summary "| Hub | Result |"
+          summary "| --- | --- |"
+          for HUB in $CAPSULE_HUBS; do
+            HUB="${HUB%/}"
+            case "$HUB" in
+              https://*|http://127.0.0.1:*|http://localhost:*) ;;
+              *) note "$HUB" "skipped (hub URLs must start with https://)"; continue ;;
+            esac
+            set +e; wake "$HUB"; RC=$?; set -e
+            if [ "$RC" = 2 ]; then note "$HUB" "not configured yet"; continue; fi
+            if [ "$RC" != 0 ]; then note "$HUB" "did not wake up within ${WAKE_SECONDS} s"; continue; fi
+            new_token || fail "Could not get an OIDC token from GitHub."
+            : > "$WORK/tips"
+            CODE="$(curl -sS --max-time 120 -o "$WORK/tips" -w '%{http_code}' -H @"$WORK/auth" "$HUB/api/ingest/git/tips?repo=$REPO&format=text" || true)"
+            if [ "${CODE:-000}" != 200 ] || [ "$(head -n 1 "$WORK/tips")" != 'gitfinity-tips/1' ]; then
+              note "$HUB" "refused or unreachable (HTTP ${CODE:-000})"
+              continue
+            fi
+            MAXB="$(sed -n 's/^max-bytes \([0-9][0-9]*\)$/\1/p' "$WORK/tips" | head -n 1)"
+            sed -n 's/^ref //p' "$WORK/tips" | LC_ALL=C sort > "$WORK/hubrefs"
+            HUBHEAD="$(sed -n 's/^head //p' "$WORK/tips")"
+            if cmp -s "$WORK/refs" "$WORK/hubrefs" && [ "$HUBHEAD" = "$HEADREF" ]; then
+              note "$HUB" "already up to date ($NREFS refs)"
+              ACCEPTED="$HUB"
+              break
+            fi
+            sed -n 's/^tip //p' "$WORK/tips" | git -C "$MIRROR" cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null \
+              | awk '$2 != "missing" && NF == 2 { print $1 }' > "$WORK/have" || true
+            BFILE="$WORK/repo.bundle"
+            set +e; bundle "$BFILE" "$WORK/have"; RC=$?; set -e
+            [ "$RC" = 1 ] && fail "git bundle failed."
+            [ "$RC" = 2 ] && BFILE=""
+            prepare "$BFILE"
+            if ! fits; then note "$HUB" "the upload is larger than this hub accepts today ($MAXB bytes)"; continue; fi
+            CODE="$(send "$HUB")"
+            if [ "$CODE" = 409 ]; then
+              # the hub lacks a commit the bundle builds on: send everything
+              : > "$WORK/none"
+              set +e; bundle "$WORK/full.bundle" "$WORK/none"; RC=$?; set -e
+              [ "$RC" = 0 ] || fail "git bundle failed."
+              prepare "$WORK/full.bundle"
+              if ! fits; then note "$HUB" "a full copy is larger than this hub accepts today ($MAXB bytes)"; continue; fi
+              CODE="$(send "$HUB")"
+            fi
+            if [ "$CODE" = 200 ]; then
+              MODE="$(field mode)"; SUSPECT="$(field suspect)"
+              EXTRA=""; [ "$SUSPECT" = true ] && EXTRA=" (history rewritten or refs deleted: the old commits are kept)"
+              note "$HUB" "accepted (${MODE:-ok})$EXTRA"
+              ACCEPTED="$HUB"
+              break
+            fi
+            ERR="$(field error | cut -c1-200)"
+            note "$HUB" "refused (HTTP $CODE) ${ERR}"
+          done
+          rm -f "$WORK/auth" "$WORK/request-auth"
+          summary ""
+          if [ -n "$ACCEPTED" ]; then
+            summary "Protected: $ACCEPTED holds $REPO ($NREFS refs)."
+            say "Protected by $ACCEPTED."
+          else
+            fail "No hub accepted the snapshot of $REPO."
+          fi
+          # --- end gitfinity-agent ---
